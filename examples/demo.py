@@ -1,4 +1,4 @@
-"""Train tiny threshold classifiers, register them, gate promotions, and roll back."""
+"""Train threshold classifiers, gate promotions, roll back, and retrain after drift."""
 
 import json
 import random
@@ -10,17 +10,17 @@ from modelops import (
     MinMetric,
     PromotionError,
     Registry,
-    ks_2samp,
-    population_stability_index,
+    retrain_if_drifted,
 )
 
 
-def make_data(seed, n, noise):
+def make_data(seed, n, noise, shift=0.0):
     rng = random.Random(seed)
-    features = [rng.random() for _ in range(n)]
+    features = [rng.random() + shift for _ in range(n)]
+    boundary = 0.5 + shift
     labels = []
     for x in features:
-        label = 1 if x > 0.5 else 0
+        label = 1 if x > boundary else 0
         if rng.random() < noise:
             label = 1 - label
         labels.append(label)
@@ -98,16 +98,46 @@ def main():
         restored = registry.rollback("churn")
         print(f"rolled back to v{restored.version}")
 
-    reference, _ = make_data(seed=2, n=400, noise=0.10)
-    shifted = [x + 0.25 for x in test_features]
-    batches = [("same distribution", test_features), ("shifted by 0.25", shifted)]
-    for label, batch in batches:
-        psi = population_stability_index(reference, batch)
-        result = ks_2samp(reference, batch)
+        # Simulated drift incident: the feature distribution shifts by 0.25.
+        reference, _ = make_data(seed=2, n=400, noise=0.10)
+        shifted = [x + 0.25 for x in test_features]
+        active = registry.active("churn")
+        with (Path(directory) / active.artifact).open(encoding="utf-8") as handle:
+            threshold = json.load(handle)["threshold"]
+        before = evaluate(threshold, shifted, test_labels)
         print(
-            f"drift {label}: psi {psi:.4f}, "
-            f"ks {result.statistic:.4f} (p {result.p_value:.4g})"
+            f"active v{active.version} accuracy on shifted batch: "
+            f"{before['accuracy']:g}"
         )
+
+        def train_shifted():
+            features, labels = make_data(seed=4, n=400, noise=0.10, shift=0.25)
+            new_threshold = train_threshold(features, labels)
+            artifact = "artifacts/threshold-drifted.json"
+            (Path(directory) / artifact).write_text(
+                json.dumps({"threshold": new_threshold}) + "\n", encoding="utf-8"
+            )
+            return evaluate(new_threshold, shifted, test_labels), artifact
+
+        for label, batch in [
+            ("same distribution", test_features),
+            ("shifted by 0.25", shifted),
+        ]:
+            result = retrain_if_drifted(
+                registry, "churn", reference, batch, train_shifted, gates
+            )
+            summary = (
+                f"batch {label}: psi {result.drift.psi:.4f}, "
+                f"ks {result.drift.ks:.4f} (p {result.drift.p_value:.4g})"
+            )
+            if result.version is None:
+                print(f"{summary}, no drift, skipped retraining")
+            else:
+                print(
+                    f"{summary}, retrained v{result.version}, "
+                    f"promoted {result.promoted}, "
+                    f"active v{registry.active('churn').version}"
+                )
 
 
 if __name__ == "__main__":

@@ -126,3 +126,38 @@ def ks_2samp(reference, current):
     n_eff = n1 * n2 / (n1 + n2)
     lam = (math.sqrt(n_eff) + 0.12 + 0.11 / math.sqrt(n_eff)) * statistic
     return KSResult(statistic=statistic, p_value=_kolmogorov_survival(lam))
+
+
+@dataclass(frozen=True)
+class DriftCheck:
+    """Combined drift check: ``drifted`` is true when PSI exceeds the threshold
+    or the KS p-value falls below alpha."""
+
+    psi: float
+    ks: float
+    p_value: float
+    drifted: bool
+
+
+def check_drift(reference, current, psi_threshold=0.2, alpha=0.05):
+    """Run PSI and KS on the same samples and flag drift.
+
+    ``drifted`` is true when ``psi > psi_threshold`` or ``p_value < alpha``.
+    Samples are materialized once, so generators work.
+    """
+    if isinstance(psi_threshold, bool) or not isinstance(psi_threshold, (int, float)):
+        raise ValueError("psi_threshold must be a non-negative finite number")
+    psi_threshold = float(psi_threshold)
+    if not math.isfinite(psi_threshold) or psi_threshold < 0:
+        raise ValueError("psi_threshold must be a non-negative finite number")
+    if isinstance(alpha, bool) or not isinstance(alpha, (int, float)):
+        raise ValueError("alpha must be a number in (0, 1)")
+    alpha = float(alpha)
+    if not math.isfinite(alpha) or not 0 < alpha < 1:
+        raise ValueError("alpha must be a number in (0, 1)")
+    reference_values = _as_floats(reference, "reference")
+    current_values = _as_floats(current, "current")
+    psi = population_stability_index(reference_values, current_values)
+    ks = ks_2samp(reference_values, current_values)
+    drifted = psi > psi_threshold or ks.p_value < alpha
+    return DriftCheck(psi=psi, ks=ks.statistic, p_value=ks.p_value, drifted=drifted)
