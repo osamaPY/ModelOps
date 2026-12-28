@@ -5,6 +5,7 @@ from .drift import (
     ks_2samp,
     population_stability_index,
 )
+from .monitor import DriftSummary, build_status, render_dashboard
 from .registry import (
     Event,
     MaxRegression,
@@ -17,6 +18,7 @@ from .retraining import RetrainResult, retrain_if_drifted
 
 __all__ = [
     "DriftCheck",
+    "DriftSummary",
     "Event",
     "KSResult",
     "MaxRegression",
@@ -25,8 +27,10 @@ __all__ = [
     "PromotionError",
     "Registry",
     "RetrainResult",
+    "build_status",
     "check_drift",
     "ks_2samp",
     "population_stability_index",
+    "render_dashboard",
     "retrain_if_drifted",
 ]

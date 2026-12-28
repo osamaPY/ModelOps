@@ -291,6 +291,10 @@ class Registry:
         _, model = self._model(state, name)
         return [_as_version(record) for record in model["versions"]]
 
+    def names(self):
+        state = self._load()
+        return sorted(state["models"])
+
     def get(self, name, version):
         state = self._load()
         _, model = self._model(state, name)
@@ -302,6 +306,13 @@ class Registry:
         if model["active"] is None:
             return None
         return _as_version(self._record(model, model["active"]))
+
+    def previous(self, name):
+        state = self._load()
+        _, model = self._model(state, name)
+        if model["previous"] is None:
+            return None
+        return _as_version(self._record(model, model["previous"]))
 
     def history(self, name):
         state = self._load()

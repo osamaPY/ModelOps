@@ -419,3 +419,24 @@ def test_invalid_state_raises_value_error(registry, state):
 def test_empty_models_state_is_valid(registry):
     write_state(registry, {"models": {}})
     assert registry.register("churn", {"accuracy": 0.8}).version == 1
+
+
+def test_names_lists_models_sorted(registry):
+    assert registry.names() == []
+    registry.register("zebra", {"accuracy": 0.8})
+    registry.register("alpha", {"accuracy": 0.8})
+    assert registry.names() == ["alpha", "zebra"]
+
+
+def test_previous_tracks_rollback_target(registry):
+    registry.register("churn", {"accuracy": 0.8})
+    registry.register("churn", {"accuracy": 0.9})
+    assert registry.previous("churn") is None
+    registry.promote("churn", 1)
+    assert registry.previous("churn") is None
+    registry.promote("churn", 2)
+    assert registry.previous("churn").version == 1
+    registry.rollback("churn")
+    assert registry.previous("churn") is None
+    with pytest.raises(KeyError):
+        registry.previous("missing")

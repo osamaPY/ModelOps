@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "modelops"
-version = "0.3.0"
+version = "0.4.0"
 description = "File-backed model registry with promotion gates, rollback, drift checks and retraining"
 readme = "README.md"
 requires-python = ">=3.10"
