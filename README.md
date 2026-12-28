@@ -1,9 +1,9 @@
 # ModelOps
 
-Small Python model registry with versions, promotion gates, rollback and
-feature drift checks. The whole registry is one JSON file inside a directory
-you choose, so you can read it, diff it and back it up without a database or a
-server.
+Small Python model registry with versions, promotion gates, rollback, feature
+drift checks and drift-triggered retraining. The whole registry is one JSON
+file inside a directory you choose, so you can read it, diff it and back it up
+without a database or a server.
 
 ## What it does
 
@@ -24,6 +24,15 @@ server.
   two samples over bins cut at interior quantiles of `expected`.
 - `ks_2samp(reference, current)` returns `KSResult(statistic, p_value)` for the
   two-sample Kolmogorov-Smirnov test.
+- `check_drift(reference, current, psi_threshold=0.2, alpha=0.05)` runs both
+  checks on the same samples and returns `DriftCheck(psi, ks, p_value, drifted)`.
+  It flags drift when PSI exceeds `psi_threshold` or the KS p-value is below
+  `alpha`.
+- `retrain_if_drifted(registry, name, reference, current, trainer, gates=(), ...)`
+  checks drift first. If drift is detected it calls `trainer()` (which returns
+  `(metrics, artifact)`), registers the candidate and promotes it through the
+  gates. It returns `RetrainResult(drift, version, promoted, failures)`;
+  `version` is `None` when nothing was retrained.
 
 Gates:
 
@@ -41,7 +50,7 @@ Requires Python 3.10+ and has no runtime dependencies.
 Install the tagged release from GitHub:
 
 ```powershell
-pip install "modelops @ git+https://github.com/osamaPY/ModelOps.git@v0.2.0"
+pip install "modelops @ git+https://github.com/osamaPY/ModelOps.git@v0.3.0"
 ```
 
 For development:
@@ -78,9 +87,10 @@ print("rolled back to", registry.rollback("churn").version)  # rolled back to 1
 synthetic data: v1 on 60 noisy samples, v2 on 400 cleaner samples and v3 on 400
 samples with mostly flipped labels. It scores all three on the same 500-point
 test set, registers them, runs the gates and rolls back from the active v2 to
-v1. It then compares the v2 training feature sample with the test features and
-with the test features shifted by 0.25. The registry and artifacts live in a
-temporary directory.
+v1. It then simulates a drift incident: the active v1 model drops to 68%
+accuracy on test features shifted by 0.25, the unchanged batch is skipped, and
+the shifted batch triggers retraining on fresh data, which registers v4 and
+promotes it. The registry and artifacts live in a temporary directory.
 
 ```text
 registered churn v1: accuracy 0.872, f1 0.8661
@@ -91,18 +101,20 @@ registered churn v3: accuracy 0.508, f1 0.663
 promotion rejected: accuracy 0.508 is below floor 0.8; accuracy 0.508 regressed from 0.878 by more than 0.02; f1 0.663 regressed from 0.8737 by more than 0.02
 active before rollback: v2
 rolled back to v1
-drift same distribution: psi 0.0309, ks 0.0695 (p 0.2249)
-drift shifted by 0.25: psi 2.6310, ks 0.2505 (p 9.574e-13)
+active v1 accuracy on shifted batch: 0.68
+batch same distribution: psi 0.0309, ks 0.0695 (p 0.2249), no drift, skipped retraining
+batch shifted by 0.25: psi 2.6310, ks 0.2505 (p 9.574e-13), retrained v4, promoted True, active v4
 ```
 
 ## Drift checks
 
 ```python
-from modelops import ks_2samp, population_stability_index
+from modelops import check_drift, ks_2samp, population_stability_index
 
 psi = population_stability_index(reference, current)
 result = ks_2samp(reference, current)
-print(psi, result.statistic, result.p_value)
+report = check_drift(reference, current)
+print(psi, result.statistic, result.p_value, report.drifted)
 ```
 
 - PSI bins are left-closed intervals cut at interior quantiles of `expected`
@@ -115,6 +127,23 @@ print(psi, result.statistic, result.p_value)
   comes from the asymptotic Kolmogorov distribution with the Stephens
   small-sample correction.
 - Drift functions accept any iterable of finite numbers, including generators.
+
+## Retraining workflow
+
+```python
+result = retrain_if_drifted(registry, "churn", reference, batch, train, gates)
+if result.version is None:
+    print("no drift")
+elif result.promoted:
+    print(f"promoted v{result.version}")
+else:
+    print(result.failures)
+```
+
+`train()` takes no arguments and returns `(metrics, artifact)`, where `artifact`
+may be `None`. The candidate is registered only when drift is detected. If a
+gate rejects it, the active version stays and the gate messages are in
+`result.failures`.
 
 ## Rules
 
@@ -138,6 +167,11 @@ print(psi, result.statistic, result.p_value)
 - Drift samples must be non-empty iterables of finite numbers; booleans and
   non-numbers are rejected. `bins` must be an integer of at least 2, `eps` must
   be in `(0, 1)`, and `expected` must contain at least two distinct values.
+- `check_drift` uses the default `bins` and `eps` for PSI. `psi_threshold` must
+  be a non-negative finite number and `alpha` must be in `(0, 1)`. It reads each
+  sample once, so generators work.
+- `trainer` must be callable. When no drift is detected it is not called and
+  nothing is registered.
 
 ## Tests
 
@@ -150,7 +184,9 @@ artifacts and gates, gate boundaries, failure collection and unchanged state on
 rejection, promotion and rollback history, persistence across `Registry`
 instances, atomic saves leaving no temp files, errors for corrupt JSON or
 invalid registry files, PSI manual formulas and edge cases, and KS statistics on
-ties, reference p-values and input validation.
+ties, reference p-values and input validation, plus combined drift checks and the
+retraining workflow (skipped on no drift, promotion, gate rejection and threshold
+handling).
 
 ## Limitations
 
@@ -158,11 +194,16 @@ ties, reference p-values and input validation.
   single process and a small number of versions, not a shared model store.
 - `artifact` is only a stored path label. The registry does not copy, load or
   validate model files.
-- Drift checks are offline functions over two samples. Nothing ties them to a
-  registered model, and there is no retraining workflow, HTTP API or dashboard
-  yet.
+- Drift checks and retraining are offline functions over batches. Nothing ties
+  them to a registered model's reference data automatically, and there is no
+  monitoring service, HTTP API or dashboard yet.
 - `ks_2samp` returns an asymptotic p-value with the Stephens correction, not an
   exact small-sample p-value. PSI depends on the binning choice and has no
   built-in drift threshold.
+- Flagging drift when either PSI or KS fires raises more false alarms than
+  either test alone. The thresholds are plain defaults, not tuned on data.
+- The workflow registers and promotes a candidate when gates pass. It does not
+  schedule periodic retraining or roll back automatically if live metrics
+  degrade; that stays a manual `registry.rollback(name)` call.
 - History only records promotions and rollbacks, not registrations or rejected
   promotions.

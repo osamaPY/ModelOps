@@ -2,7 +2,13 @@ import math
 
 import pytest
 
-from modelops import KSResult, ks_2samp, population_stability_index
+from modelops import (
+    DriftCheck,
+    KSResult,
+    check_drift,
+    ks_2samp,
+    population_stability_index,
+)
 
 
 def test_psi_is_zero_for_identical_samples():
@@ -167,3 +173,85 @@ def test_ks_accepts_generators():
 def test_ks_rejects_bad_samples(reference, current):
     with pytest.raises(ValueError):
         ks_2samp(reference, current)
+
+
+def test_check_drift_identical_samples():
+    sample = list(range(10))
+    result = check_drift(sample, sample)
+    assert isinstance(result, DriftCheck)
+    assert result.psi == 0.0
+    assert result.ks == 0.0
+    assert result.p_value == 1.0
+    assert result.drifted is False
+
+
+def test_check_drift_matches_psi_and_ks():
+    reference = [i / 100 for i in range(100)]
+    shifted = [x + 0.25 for x in reference]
+    result = check_drift(reference, shifted)
+    assert result.psi == population_stability_index(reference, shifted)
+    ks = ks_2samp(reference, shifted)
+    assert result.ks == ks.statistic
+    assert result.p_value == ks.p_value
+    assert result.drifted is True
+
+
+def test_check_drift_flags_either_test():
+    reference = [i / 100 for i in range(100)]
+    shifted = [x + 0.25 for x in reference]
+    ks_only = check_drift(reference, shifted, psi_threshold=100, alpha=0.05)
+    psi_only = check_drift(reference, shifted, psi_threshold=0.1, alpha=1e-6)
+    neither = check_drift(reference, shifted, psi_threshold=100, alpha=1e-6)
+    assert ks_only.drifted is True
+    assert psi_only.drifted is True
+    assert neither.drifted is False
+
+
+def test_check_drift_zero_threshold_does_not_flag_identical_samples():
+    sample = list(range(10))
+    assert check_drift(sample, sample, psi_threshold=0).drifted is False
+
+
+def test_check_drift_accepts_generators():
+    reference = list(range(10))
+    current = list(range(2, 12))
+    expected = check_drift(reference, current)
+    actual = check_drift((x for x in reference), (x for x in current))
+    assert actual == expected
+
+
+def test_check_drift_result_is_frozen():
+    result = check_drift([1, 2, 3], [1, 2, 3])
+    with pytest.raises(AttributeError):
+        result.drifted = True
+
+
+@pytest.mark.parametrize("threshold", [-0.1, math.nan, math.inf, True, "0.2", None])
+def test_check_drift_rejects_bad_psi_threshold(threshold):
+    with pytest.raises(ValueError):
+        check_drift([1, 2, 3], [1, 2, 3], psi_threshold=threshold)
+
+
+@pytest.mark.parametrize(
+    "alpha", [0, 1, -0.1, 1.1, math.nan, math.inf, True, "0.05", None]
+)
+def test_check_drift_rejects_bad_alpha(alpha):
+    with pytest.raises(ValueError):
+        check_drift([1, 2, 3], [1, 2, 3], alpha=alpha)
+
+
+@pytest.mark.parametrize(
+    "reference,current",
+    [
+        ([], [1]),
+        ([1], []),
+        ([1], [True]),
+        ([1], [math.nan]),
+        ("12", [1]),
+        ([1], None),
+        ([1] * 5, [1, 2]),
+    ],
+)
+def test_check_drift_rejects_bad_samples(reference, current):
+    with pytest.raises(ValueError):
+        check_drift(reference, current)
