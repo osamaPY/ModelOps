@@ -5,7 +5,14 @@ import random
 import tempfile
 from pathlib import Path
 
-from modelops import MaxRegression, MinMetric, PromotionError, Registry
+from modelops import (
+    MaxRegression,
+    MinMetric,
+    PromotionError,
+    Registry,
+    ks_2samp,
+    population_stability_index,
+)
 
 
 def make_data(seed, n, noise):
@@ -90,6 +97,17 @@ def main():
         print(f"active before rollback: v{registry.active('churn').version}")
         restored = registry.rollback("churn")
         print(f"rolled back to v{restored.version}")
+
+    reference, _ = make_data(seed=2, n=400, noise=0.10)
+    shifted = [x + 0.25 for x in test_features]
+    batches = [("same distribution", test_features), ("shifted by 0.25", shifted)]
+    for label, batch in batches:
+        psi = population_stability_index(reference, batch)
+        result = ks_2samp(reference, batch)
+        print(
+            f"drift {label}: psi {psi:.4f}, "
+            f"ks {result.statistic:.4f} (p {result.p_value:.4g})"
+        )
 
 
 if __name__ == "__main__":
