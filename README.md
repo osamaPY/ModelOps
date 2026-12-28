@@ -1,5 +1,7 @@
 # ModelOps
 
+Live dashboard: <https://osamapy.github.io/ModelOps/>
+
 Small Python model registry with versions, promotion gates, rollback, feature
 drift checks and drift-triggered retraining. The whole registry is one JSON
 file inside a directory you choose, so you can read it, diff it and back it up
@@ -18,8 +20,9 @@ without a database or a server.
   unchanged.
 - `rollback(name)` makes the previous active version active again and clears
   the previous slot.
-- `active(name)`, `versions(name)`, `get(name, version)` and `history(name)`
-  read the state. History records each promotion and rollback.
+- `active(name)`, `previous(name)`, `versions(name)`, `get(name, version)`,
+  `names()` and `history(name)` read the state. History records each promotion
+  and rollback.
 - `population_stability_index(expected, actual, bins=10, eps=1e-6)` compares
   two samples over bins cut at interior quantiles of `expected`.
 - `ks_2samp(reference, current)` returns `KSResult(statistic, p_value)` for the
@@ -33,6 +36,10 @@ without a database or a server.
   `(metrics, artifact)`), registers the candidate and promotes it through the
   gates. It returns `RetrainResult(drift, version, promoted, failures)`;
   `version` is `None` when nothing was retrained.
+- `build_status(directory)` and `render_dashboard(status, drift_summaries=())`
+  turn a registry directory into JSON-serializable status data and a plain HTML
+  page. `python -m modelops.monitor --registry <dir>` serves that page at `/`
+  and the status at `/status.json`.
 
 Gates:
 
@@ -50,7 +57,7 @@ Requires Python 3.10+ and has no runtime dependencies.
 Install the tagged release from GitHub:
 
 ```powershell
-pip install "modelops @ git+https://github.com/osamaPY/ModelOps.git@v0.3.0"
+pip install "modelops @ git+https://github.com/osamaPY/ModelOps.git@v0.4.0"
 ```
 
 For development:
@@ -145,6 +152,37 @@ may be `None`. The candidate is registered only when drift is detected. If a
 gate rejects it, the active version stays and the gate messages are in
 `result.failures`.
 
+## Dashboard and deployment
+
+The static dashboard in `docs/index.html` is built from the same fixed scenario
+as the demo (three versions, one gate rejection, one rollback, then two drift
+batches where the second one retrains and promotes):
+
+```powershell
+python reports/build_report.py
+```
+
+Serve a live, read-only view of any registry directory:
+
+```powershell
+python -m modelops.monitor --registry models
+```
+
+`GET /` returns the HTML dashboard and `GET /status.json` returns the same
+status as JSON. The registry is read on every request, so a promotion or
+rollback shows up on the next refresh. A corrupt registry file returns HTTP 500
+with the error text.
+
+The included Dockerfile and `docker-compose.yml` run the same service on port
+8000 with the host `./data` directory mounted at `/data`:
+
+```powershell
+docker compose up --build
+```
+
+Put a registry in `./data` (for example `Registry("./data")`) and open
+<http://localhost:8000/>. CI builds the image and checks both endpoints.
+
 ## Rules
 
 - State lives in `<directory>/registry.json`. Writes go to a temporary file in
@@ -186,7 +224,8 @@ instances, atomic saves leaving no temp files, errors for corrupt JSON or
 invalid registry files, PSI manual formulas and edge cases, and KS statistics on
 ties, reference p-values and input validation, plus combined drift checks and the
 retraining workflow (skipped on no drift, promotion, gate rejection and threshold
-handling).
+handling), the dashboard renderer and HTTP endpoints, and the static report
+scenario.
 
 ## Limitations
 
@@ -195,8 +234,11 @@ handling).
 - `artifact` is only a stored path label. The registry does not copy, load or
   validate model files.
 - Drift checks and retraining are offline functions over batches. Nothing ties
-  them to a registered model's reference data automatically, and there is no
-  monitoring service, HTTP API or dashboard yet.
+  them to a registered model's reference data automatically. The monitor
+  service shows registry state only; the static dashboard also shows the two
+  drift checks from the fixed report scenario.
+- The monitor service has no authentication and exposes no Prometheus metrics.
+  The compose file is a local deployment example, not a production setup.
 - `ks_2samp` returns an asymptotic p-value with the Stephens correction, not an
   exact small-sample p-value. PSI depends on the binning choice and has no
   built-in drift threshold.

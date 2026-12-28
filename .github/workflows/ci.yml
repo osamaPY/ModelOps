@@ -19,3 +19,23 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: pytest
       - run: python examples/demo.py
+      - run: python reports/build_report.py
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d --build
+      - name: wait for monitor and check endpoints
+        run: |
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -fsS http://127.0.0.1:8000/status.json; then
+              curl -fsS http://127.0.0.1:8000/ | grep -q "ModelOps dashboard"
+              exit 0
+            fi
+            sleep 1
+          done
+          docker compose logs
+          exit 1
+      - if: always()
+        run: docker compose down -v

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ModelOps dashboard</title>
+<style>
+body { max-width: 760px; margin: 2rem auto; padding: 0 1rem;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  line-height: 1.5; color: #111; background: #fff; }
+h1 { font-size: 1.6rem; font-weight: 600; }
+h2 { font-size: 1.2rem; font-weight: 600; margin-top: 2rem; }
+h3 { font-size: 1rem; font-weight: 600; margin-top: 1.5rem; }
+table { border-collapse: collapse; margin: 1rem 0; font-size: 0.95rem; }
+th, td { border: 1px solid #bbb; padding: 0.3rem 0.6rem; text-align: right; }
+th:first-child, td:first-child { text-align: left; }
+p { margin: 0.6rem 0; }
+</style>
+</head>
+<body>
+<h1>ModelOps dashboard</h1>
+<p>Registry state from the file-backed store: active version, all versions with
+their metrics, and promotion and rollback history. Drift checks appear below
+when present.</p>
+<h2>churn</h2>
+<p>4 versions, active version v4, previous version v1.</p>
+<table>
+<thead><tr><th>version</th><th>status</th><th>artifact</th><th>created at</th><th>accuracy</th><th>f1</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>previous</td><td>artifacts/threshold-v1.json</td><td>2026-12-28T17:03:40+00:00</td><td>0.872</td><td>0.8661</td></tr>
+<tr><td>2</td><td></td><td>artifacts/threshold-v2.json</td><td>2026-12-28T17:03:40+00:00</td><td>0.878</td><td>0.8737</td></tr>
+<tr><td>3</td><td></td><td>artifacts/threshold-v3.json</td><td>2026-12-28T17:03:40+00:00</td><td>0.508</td><td>0.663</td></tr>
+<tr><td>4</td><td>active</td><td>artifacts/threshold-drifted.json</td><td>2026-12-28T17:03:40+00:00</td><td>0.874</td><td>0.869</td></tr>
+</tbody>
+</table>
+<h3>History</h3>
+<table>
+<thead><tr><th>at</th><th>event</th><th>version</th><th>previous</th></tr></thead>
+<tbody>
+<tr><td>2026-12-28T17:03:40+00:00</td><td>promote</td><td>v1</td><td></td></tr>
+<tr><td>2026-12-28T17:03:40+00:00</td><td>promote</td><td>v2</td><td>v1</td></tr>
+<tr><td>2026-12-28T17:03:40+00:00</td><td>rollback</td><td>v1</td><td>v2</td></tr>
+<tr><td>2026-12-28T17:03:40+00:00</td><td>promote</td><td>v4</td><td>v1</td></tr>
+</tbody>
+</table>
+<h2>Drift checks</h2>
+<table>
+<thead><tr><th>batch</th><th>PSI</th><th>KS</th><th>KS p-value</th><th>drifted</th><th>action</th></tr></thead>
+<tbody>
+<tr><td>same distribution</td><td>0.0309</td><td>0.0695</td><td>0.2249</td><td>no</td><td>skipped retraining</td></tr>
+<tr><td>shifted by 0.25</td><td>2.6310</td><td>0.2505</td><td>9.574e-13</td><td>yes</td><td>retrained v4, promoted True</td></tr>
+</tbody>
+</table>
+</body>
+</html>
