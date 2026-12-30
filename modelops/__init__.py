@@ -5,7 +5,7 @@ from .drift import (
     ks_2samp,
     population_stability_index,
 )
-from .monitor import DriftSummary, build_status, render_dashboard
+from .monitor import DriftSummary, build_status, render_dashboard, render_metrics
 from .registry import (
     Event,
     MaxRegression,
@@ -32,5 +32,6 @@ __all__ = [
     "ks_2samp",
     "population_stability_index",
     "render_dashboard",
+    "render_metrics",
     "retrain_if_drifted",
 ]

@@ -196,6 +196,48 @@ when present.</p>
 """
 
 
+def _prometheus_label(value):
+    return value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+
+def render_metrics(status):
+    """Render a status mapping from ``build_status`` as Prometheus text."""
+    versions = []
+    active = []
+    events = []
+    for model in status["models"]:
+        label = _prometheus_label(model["name"])
+        versions.append(
+            f'modelops_model_versions{{model="{label}"}} '
+            f'{len(model["versions"])}\n'
+        )
+        if model["active"] is not None:
+            active.append(
+                f'modelops_model_active_version{{model="{label}"}} '
+                f'{model["active"]["version"]}\n'
+            )
+        counts = {"promote": 0, "rollback": 0}
+        for entry in model["history"]:
+            counts[entry["event"]] += 1
+        for event in ("promote", "rollback"):
+            events.append(
+                f'modelops_events_total{{model="{label}",event="{event}"}} '
+                f'{counts[event]}\n'
+            )
+    return (
+        "# HELP modelops_model_versions Registered versions per model.\n"
+        "# TYPE modelops_model_versions gauge\n"
+        + "".join(versions)
+        + "# HELP modelops_model_active_version Active version number per model;"
+        " models without an active version are omitted.\n"
+        "# TYPE modelops_model_active_version gauge\n"
+        + "".join(active)
+        + "# HELP modelops_events_total Promotion and rollback events per model.\n"
+        "# TYPE modelops_events_total counter\n"
+        + "".join(events)
+    )
+
+
 def _make_handler(directory):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -210,6 +252,12 @@ def _make_handler(directory):
             elif path == "/status.json":
                 payload = json.dumps(status, indent=2, sort_keys=True) + "\n"
                 self._send(200, "application/json; charset=utf-8", payload)
+            elif path == "/metrics":
+                self._send(
+                    200,
+                    "text/plain; version=0.0.4; charset=utf-8",
+                    render_metrics(status),
+                )
             else:
                 self._send(404, "text/plain; charset=utf-8", "not found\n")
 

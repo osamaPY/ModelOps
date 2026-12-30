@@ -39,7 +39,11 @@ without a database or a server.
 - `build_status(directory)` and `render_dashboard(status, drift_summaries=())`
   turn a registry directory into JSON-serializable status data and a plain HTML
   page. `python -m modelops.monitor --registry <dir>` serves that page at `/`
-  and the status at `/status.json`.
+  the status at `/status.json`, and Prometheus text metrics at `/metrics`.
+- `render_metrics(status)` formats that status as Prometheus text metrics:
+  `modelops_model_versions` (gauge), `modelops_model_active_version` (gauge,
+  omitted for models without an active version), and `modelops_events_total`
+  (counter per event type).
 
 Gates:
 
@@ -57,7 +61,7 @@ Requires Python 3.10+ and has no runtime dependencies.
 Install the tagged release from GitHub:
 
 ```powershell
-pip install "modelops @ git+https://github.com/osamaPY/ModelOps.git@v0.4.0"
+pip install "modelops @ git+https://github.com/osamaPY/ModelOps.git@v0.5.0"
 ```
 
 For development:
@@ -171,7 +175,18 @@ python -m modelops.monitor --registry models
 `GET /` returns the HTML dashboard and `GET /status.json` returns the same
 status as JSON. The registry is read on every request, so a promotion or
 rollback shows up on the next refresh. A corrupt registry file returns HTTP 500
-with the error text.
+with the error text. `GET /metrics` returns Prometheus text metrics for
+scraping:
+
+```text
+modelops_model_versions{model="churn"} 2
+modelops_model_active_version{model="churn"} 2
+modelops_events_total{model="churn",event="promote"} 2
+modelops_events_total{model="churn",event="rollback"} 0
+```
+
+Metric labels escape backslashes, quotes and newlines, and models are listed
+in name order.
 
 The included Dockerfile and `docker-compose.yml` run the same service on port
 8000 with the host `./data` directory mounted at `/data`:
@@ -225,7 +240,8 @@ invalid registry files, PSI manual formulas and edge cases, and KS statistics on
 ties, reference p-values and input validation, plus combined drift checks and the
 retraining workflow (skipped on no drift, promotion, gate rejection and threshold
 handling), the dashboard renderer and HTTP endpoints, and the static report
-scenario.
+scenario, plus the Prometheus metrics output, label escaping and `/metrics`
+endpoint.
 
 ## Limitations
 
@@ -237,8 +253,10 @@ scenario.
   them to a registered model's reference data automatically. The monitor
   service shows registry state only; the static dashboard also shows the two
   drift checks from the fixed report scenario.
-- The monitor service has no authentication and exposes no Prometheus metrics.
-  The compose file is a local deployment example, not a production setup.
+- The monitor service has no authentication. `/metrics` exposes registry state
+  only (version counts, active version and event counts), not drift, latency or
+  request metrics, and there is no Grafana provisioning. The compose file is a
+  local deployment example, not a production setup.
 - `ks_2samp` returns an asymptotic p-value with the Stephens correction, not an
   exact small-sample p-value. PSI depends on the binning choice and has no
   built-in drift threshold.

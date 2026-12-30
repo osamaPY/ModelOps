@@ -5,7 +5,7 @@ import urllib.request
 
 import pytest
 
-from modelops import Registry, build_status, render_dashboard
+from modelops import Registry, build_status, render_dashboard, render_metrics
 from modelops.monitor import DriftSummary, main, make_server
 
 
@@ -141,6 +141,43 @@ def test_render_dashboard_lists_drift_summaries(registry):
     assert "<td>yes</td>" in page
 
 
+def test_render_metrics_lists_versions_active_and_event_counts(registry):
+    registry.register("other", {"accuracy": 0.5})
+    text = render_metrics(build_status(registry.directory))
+    assert text.count("# TYPE modelops_model_versions gauge\n") == 1
+    assert text.count("# TYPE modelops_model_active_version gauge\n") == 1
+    assert text.count("# TYPE modelops_events_total counter\n") == 1
+    assert 'modelops_model_versions{model="churn"} 2\n' in text
+    assert 'modelops_model_active_version{model="churn"} 2\n' in text
+    assert 'modelops_events_total{model="churn",event="promote"} 2\n' in text
+    assert 'modelops_events_total{model="churn",event="rollback"} 0\n' in text
+    assert 'modelops_model_versions{model="other"} 1\n' in text
+    assert 'modelops_model_active_version{model="other"}' not in text
+    assert 'modelops_events_total{model="other",event="promote"} 0\n' in text
+
+
+def test_render_metrics_escapes_label_values(tmp_path):
+    registry = Registry(tmp_path)
+    name = 'churn "prod"\\a\nb'
+    registry.register(name, {"accuracy": 0.8})
+    text = render_metrics(build_status(registry.directory))
+    label = 'churn \\"prod\\"\\\\a\\nb'
+    assert f'modelops_model_versions{{model="{label}"}} 1\n' in text
+
+
+def test_render_metrics_empty_registry(tmp_path):
+    text = render_metrics(build_status(tmp_path / "missing"))
+    assert text == (
+        "# HELP modelops_model_versions Registered versions per model.\n"
+        "# TYPE modelops_model_versions gauge\n"
+        "# HELP modelops_model_active_version Active version number per model;"
+        " models without an active version are omitted.\n"
+        "# TYPE modelops_model_active_version gauge\n"
+        "# HELP modelops_events_total Promotion and rollback events per model.\n"
+        "# TYPE modelops_events_total counter\n"
+    )
+
+
 def test_server_serves_html_and_status_json(live_server):
     base, registry = live_server
     status, content_type, body = _get(base + "/")
@@ -153,6 +190,18 @@ def test_server_serves_html_and_status_json(live_server):
     assert status == 200
     assert content_type == "application/json; charset=utf-8"
     assert json.loads(body) == build_status(registry.directory)
+
+
+def test_server_serves_prometheus_metrics(live_server):
+    base, registry = live_server
+    status, content_type, body = _get(base + "/metrics")
+    assert status == 200
+    assert content_type == "text/plain; version=0.0.4; charset=utf-8"
+    text = body.decode("utf-8")
+    assert text == render_metrics(build_status(registry.directory))
+    assert 'modelops_model_versions{model="churn"} 2\n' in text
+    assert 'modelops_model_active_version{model="churn"} 2\n' in text
+    assert 'modelops_events_total{model="churn",event="promote"} 2\n' in text
 
 
 def test_server_reads_registry_on_each_request(live_server):
