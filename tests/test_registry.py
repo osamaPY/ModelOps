@@ -108,6 +108,7 @@ def test_register_rejects_bad_names(registry, name):
         {"accuracy": math.nan},
         {"accuracy": math.inf},
         {"accuracy": -math.inf},
+        {"accuracy": 10**400},
     ],
 )
 def test_register_rejects_bad_metrics(registry, metrics):
@@ -352,12 +353,14 @@ def test_state_survives_new_registry_instance(tmp_path):
         lambda: MinMetric("accuracy", True),
         lambda: MinMetric("accuracy", math.nan),
         lambda: MinMetric("accuracy", math.inf),
+        lambda: MinMetric("accuracy", 10**400),
         lambda: MaxRegression("", 0.1),
         lambda: MaxRegression("accuracy", -0.1),
         lambda: MaxRegression("accuracy", "0.1"),
         lambda: MaxRegression("accuracy", False),
         lambda: MaxRegression("accuracy", math.nan),
         lambda: MaxRegression("accuracy", math.inf),
+        lambda: MaxRegression("accuracy", 10**400),
     ],
 )
 def test_gate_validation(build_gate):
@@ -398,6 +401,7 @@ def test_corrupt_json_raises_value_error(registry):
         {"models": {"churn": {"versions": [version_record()], "active": None, "previous": None}}},
         model_state(versions=[version_record(0)]),
         model_state(versions=[version_record(1, metrics={})]),
+        model_state(versions=[version_record(1, metrics={"accuracy": 10**400})]),
         model_state(versions=[version_record(1, artifact="")]),
         model_state(versions=[{**version_record(), "created_at": ""}]),
         model_state(active=2),

@@ -19,7 +19,10 @@ def _as_floats(values, label):
     for value in items:
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ValueError(f"{label} must contain only finite numbers")
-        number = float(value)
+        try:
+            number = float(value)
+        except OverflowError:
+            raise ValueError(f"{label} must contain only finite numbers") from None
         if not math.isfinite(number):
             raise ValueError(f"{label} must contain only finite numbers")
         floats.append(number)
