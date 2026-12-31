@@ -61,7 +61,7 @@ Requires Python 3.10+ and has no runtime dependencies.
 Install the tagged release from GitHub:
 
 ```powershell
-pip install "modelops @ git+https://github.com/osamaPY/ModelOps.git@v0.5.0"
+pip install "modelops @ git+https://github.com/osamaPY/ModelOps.git@v0.5.1"
 ```
 
 For development:

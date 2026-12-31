@@ -81,6 +81,7 @@ def test_psi_ignores_actual_order_and_accepts_generators():
         ({"a": 1}, [1]),
         ([1], None),
         ([1], 5),
+        ([1], [10**400]),
     ],
 )
 def test_psi_rejects_bad_samples(expected, actual):
@@ -168,6 +169,7 @@ def test_ks_accepts_generators():
         ({"a": 1}, [1]),
         ([1], None),
         ([1], 5),
+        ([1], [10**400]),
     ],
 )
 def test_ks_rejects_bad_samples(reference, current):
@@ -250,6 +252,7 @@ def test_check_drift_rejects_bad_alpha(alpha):
         ("12", [1]),
         ([1], None),
         ([1] * 5, [1, 2]),
+        ([1], [10**400]),
     ],
 )
 def test_check_drift_rejects_bad_samples(reference, current):

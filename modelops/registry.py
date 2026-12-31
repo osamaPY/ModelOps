@@ -29,7 +29,10 @@ def _validate_version(version):
 def _validate_number(value, label):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{label} must be a number")
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError:
+        raise ValueError(f"{label} must be finite") from None
     if not math.isfinite(number):
         raise ValueError(f"{label} must be finite")
     return number
